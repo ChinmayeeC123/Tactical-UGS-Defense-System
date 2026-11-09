@@ -1,0 +1,16 @@
+{
+	"folders": [
+		{
+			"path": "../../../../../Desktop/crs.py/week1"
+		},
+		{
+			"name": "Tactical_UGS_Firmware",
+			"path": "../../Tactical_UGS_Firmware"
+		},
+		{
+			"name": "Tactical_UGS_BaseStation",
+			"path": ".."
+		}
+	],
+	"settings": {}
+}
