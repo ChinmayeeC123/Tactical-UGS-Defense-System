@@ -1,16 +1,21 @@
 #include <Arduino.h>
-#include <SPI.h>
+#include<esp_now.h>
+#include<WiFi.h>
+/*#i8nclude <SPI.h>
 #include <Wire.h>
 #include <RadioLib.h>
-#include <Adafruit_AMG88xx.h>
+#include <Adafruit_AMG88xx.h>*/
 
 #include "config.h"
 #include "dsp_kurtosis.h"
-#include "thermal_centroid.h"
+//#include "thermal_centroid.h"
+// Base Station MAC Address: 58:2A:BD:D8:71:1C
+uint8_t baseStationMAC[] = {0x58, 0x2A, 0xBD, 0xD8, 0x71, 0x1C};
+esp_now_peer_info_t peerInfo;
 
 // Hardware instances
-SX1278 radio = new Module(LORA_CS, LORA_DIO0, LORA_RST, -1);
-Adafruit_AMG88xx amg;
+//SX1278 radio = new Module(LORA_CS, LORA_DIO0, LORA_RST, -1);
+//Adafruit_AMG88xx amg;
 
 // Buffers and State
 float seismicBuffer[SEISMIC_BUFFER_SIZE];
@@ -36,8 +41,14 @@ void executeMemoryZeroization() {
     }
 }
 
-void sendLoRaAlert(TacticalTelemetryPacket& pkt) {
-    radio.transmit((uint8_t*)&pkt, sizeof(TacticalTelemetryPacket));
+void sendTelemetryAlert(TacticalTelemetryPacket& pkt) {
+   // radio.transmit((uint8_t*)&pkt, sizeof(TacticalTelemetryPacket));
+esp_err_t result = esp_now_send(baseStationMAC, (uint8_t*)&pkt, sizeof(TacticalTelemetryPacket));
+    if (result == ESP_OK) {
+        Serial.println("[ESP-NOW] Packet dispatched to Base Station.");
+    } else {
+        Serial.printf("[ESP-NOW] Send error: %d\n", result);
+    }
 }
 
 void sampleSeismicWindow() {
@@ -61,7 +72,7 @@ void setup() {
     attachInterrupt(digitalPinToInterrupt(PIN_TAMPER_SWITCH), isrTamper, FALLING);
     attachInterrupt(digitalPinToInterrupt(PIN_COMPARATOR_WAKE), isrWake, RISING);
 
-    SPI.begin(LORA_SCK, LORA_MISO, LORA_MOSI, LORA_CS);
+    /*SPI.begin(LORA_SCK, LORA_MISO, LORA_MOSI, LORA_CS);
     int state = radio.begin(LORA_CARRIER_FREQ, LORA_BANDWIDTH, LORA_SPREAD_FACTOR, LORA_CODING_RATE, 0x12, LORA_TX_POWER);
     if (state != RADIOLIB_ERR_NONE) {
         Serial.printf("[LORA] Init code: %d\n", state);
@@ -70,7 +81,22 @@ void setup() {
     }
 
     Wire.begin(PIN_THERMAL_SDA, PIN_THERMAL_SCL);
-    Serial.println("[SYSTEM] Tactical UGS Armed.");
+    Serial.println("[SYSTEM] Tactical UGS Armed.");*/
+    WiFi.mode(WIFI_STA);
+    if (esp_now_init() != ESP_OK) {
+        Serial.println("[ESP-NOW] Init failed!");
+        return;
+    }
+
+    memcpy(peerInfo.peer_addr, baseStationMAC, 6);
+    peerInfo.channel = 0;
+    peerInfo.encrypt = false;
+    if (esp_now_add_peer(&peerInfo) != ESP_OK) {
+        Serial.println("[ESP-NOW] Failed to add Base Station peer!");
+        return;
+    }
+
+    Serial.println("[SYSTEM] Tactical UGS Armed (ESP-NOW Mode).");
 }
 
 void loop() {
@@ -80,7 +106,7 @@ void loop() {
         tamperPkt.node_id = 0x01;
         tamperPkt.timestamp_ms = millis();
         tamperPkt.status_flags = 0x01;
-        sendLoRaAlert(tamperPkt);
+        sendTelemetryAlert(tamperPkt);
         executeMemoryZeroization();
         tamperTriggered = false;
         delay(1000);
@@ -101,7 +127,7 @@ void loop() {
         digitalWrite(PIN_THERMAL_PWR, LOW);
         delay(50);
 
-        if (!amg.begin(0x69)) {
+        /*if (!amg.begin(0x69)) {
             amg.begin(0x68);
         }
 
@@ -115,26 +141,28 @@ void loop() {
             }
         }
 
-        CentroidResult thermal = ThermalEngine::analyzeGrid(grid);
-        digitalWrite(PIN_THERMAL_PWR, HIGH);
+        CentroidResult thermal = ThermalEngine::analyzeGrid(grid);*/
+        digitalWrite(PIN_THERMAL_PWR, LOW);
 
         TacticalTelemetryPacket packet;
         packet.node_id = 0x01;
         packet.timestamp_ms = millis();
         packet.adc_peak_mv = (uint16_t)peak_mv;
         packet.kurtosis_val = kurt;
-        packet.peak_thermal_c = thermal.peak_temp;
-        packet.centroid_x = (uint8_t)round(thermal.center_x);
-        packet.centroid_y = (uint8_t)round(thermal.center_y);
+        packet.peak_thermal_c = 0.01f;
+        //packet.centroid_x = (uint8_t)round(thermal.center_x);
+        //packet.centroid_y = (uint8_t)round(thermal.center_y);
+        packet.centroid_x=4;
+        packet.centroid_y=4;
         packet.status_flags = (1 << 1);
 
-        if (thermal.is_biological) {
+       /* if (thermal.is_biological) {
             packet.status_flags |= (1 << 2);
             Serial.printf("[CONFIRMED INTRUSION] Human Centroid: (%d, %d)\n", 
                           packet.centroid_x, packet.centroid_y);
-        }
+        }*/
 
-        sendLoRaAlert(packet);
+        sendTelemetryAlert(packet);
         delay(500);
     }
 
